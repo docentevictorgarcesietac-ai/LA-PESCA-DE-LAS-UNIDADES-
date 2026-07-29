@@ -1,0 +1,714 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+    
+    <!-- Configuración para modo App (PWA) -->
+    <meta name="mobile-web-app-capable" content="yes">
+    <meta name="apple-mobile-web-app-capable" content="yes">
+    <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+    <meta name="apple-mobile-web-app-title" content="Pescador Mat">
+    <meta name="theme-color" content="#0f172a">
+    <link rel="manifest" id="manifest-link">
+
+    <title>Pescador Matemático</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <link href="https://fonts.googleapis.com/css2?family=Fredoka+One&family=Nunito:wght@600;800&display=swap" rel="stylesheet">
+    <style>
+        body {
+            font-family: 'Nunito', sans-serif;
+            overflow: hidden; /* Prevent scrolling */
+            touch-action: none; /* Prevent pinch zoom on mobile */
+            background-color: #0f172a;
+            
+            /* Ajustes visuales de App (evitar seleccionar texto o menú contextual) */
+            user-select: none;
+            -webkit-user-select: none;
+            -webkit-touch-callout: none;
+            overscroll-behavior: none;
+        }
+        h1, h2, h3, .font-title {
+            font-family: 'Fredoka One', cursive;
+        }
+        
+        /* Ocean Background Animation */
+        .ocean-bg {
+            background: linear-gradient(180deg, #38bdf8 0%, #0284c7 30%, #0f172a 100%);
+            position: absolute;
+            top: 0; left: 0; width: 100%; height: 100%;
+            z-index: -2;
+        }
+        
+        /* Floating animation for UI elements */
+        @keyframes float {
+            0% { transform: translateY(0px); }
+            50% { transform: translateY(-10px); }
+            100% { transform: translateY(0px); }
+        }
+        .animate-float {
+            animation: float 3s ease-in-out infinite;
+        }
+
+        /* Pulse animation for buttons */
+        @keyframes pulse-soft {
+            0% { transform: scale(1); }
+            50% { transform: scale(1.05); }
+            100% { transform: scale(1); }
+        }
+        .btn-play {
+            animation: pulse-soft 2s infinite;
+        }
+
+        /* Character selection styling */
+        .char-select {
+            transition: all 0.2s;
+            border: 4px solid transparent;
+        }
+        .char-select.selected {
+            border-color: #fbbf24;
+            background-color: rgba(255, 255, 255, 0.2);
+            transform: scale(1.1);
+        }
+
+        /* Canvas styling */
+        canvas {
+            display: block;
+            width: 100%;
+            height: 100%;
+            position: absolute;
+            top: 0;
+            left: 0;
+            z-index: 0;
+        }
+        
+        /* UI Layer */
+        #ui-layer {
+            position: absolute;
+            top: 0; left: 0; width: 100%; height: 100%;
+            pointer-events: none; /* Let clicks pass through to canvas */
+            z-index: 10;
+        }
+        
+        .interactive {
+            pointer-events: auto; /* Re-enable clicks for buttons */
+        }
+    </style>
+</head>
+<body class="text-white">
+
+    <!-- Fondo decorativo persistente -->
+    <div class="ocean-bg"></div>
+
+    <!-- PANTALLA DE INICIO -->
+    <div id="start-screen" class="absolute inset-0 z-50 flex flex-col items-center justify-center p-4 bg-black/40 backdrop-blur-sm transition-opacity duration-500">
+        <div class="bg-blue-900/80 border-4 border-blue-400 p-8 rounded-3xl shadow-2xl text-center max-w-md w-full animate-float">
+            <h1 class="text-4xl md:text-5xl text-yellow-300 drop-shadow-md mb-2 font-title">Pescador Matemático</h1>
+            <p class="text-blue-200 mb-6 font-bold">¡Atrapa los números para llegar a la meta!</p>
+            
+            <input type="text" id="player-name" placeholder="Escribe tu nombre aquí" 
+                   class="w-full p-3 rounded-xl text-blue-900 font-bold text-center mb-6 border-2 border-blue-300 focus:outline-none focus:border-yellow-400 interactive"
+                   maxlength="15">
+            
+            <p class="text-white mb-3 font-bold">Elige tu personaje:</p>
+            <div class="flex justify-center gap-6 mb-8 interactive">
+                <div class="char-select selected p-4 rounded-2xl cursor-pointer text-6xl" data-char="👦" onclick="selectChar(this)">👦</div>
+                <div class="char-select p-4 rounded-2xl cursor-pointer text-6xl" data-char="👧" onclick="selectChar(this)">👧</div>
+            </div>
+
+            <button onclick="startGame()" class="btn-play interactive bg-gradient-to-r from-yellow-400 to-orange-500 text-white font-title text-2xl py-3 px-10 rounded-full shadow-lg border-2 border-yellow-200 hover:from-yellow-300 hover:to-orange-400 transition-all">
+                ¡JUGAR!
+            </button>
+        </div>
+    </div>
+
+    <!-- CAPA DEL JUEGO (Canvas y UI) -->
+    <canvas id="gameCanvas"></canvas>
+    
+    <div id="ui-layer" class="hidden flex-col justify-between p-4 md:p-6">
+        <!-- Top UI -->
+        <div class="flex justify-between items-start">
+            <!-- Info Jugador -->
+            <div class="bg-blue-900/80 border-2 border-blue-400 rounded-2xl p-3 shadow-lg flex items-center gap-3">
+                <span id="ui-avatar" class="text-3xl bg-blue-800 rounded-full w-12 h-12 flex items-center justify-center">👦</span>
+                <div>
+                    <div id="ui-name" class="font-bold text-lg text-blue-100">Jugador</div>
+                    <div class="font-title text-yellow-300">Puntos: <span id="ui-score">0</span></div>
+                </div>
+            </div>
+            
+            <!-- Boton terminar (reemplazo del Tiempo) -->
+            <button onclick="endGame()" class="interactive bg-red-500/90 border-2 border-red-300 rounded-2xl p-3 shadow-lg text-center hover:bg-red-400 transition-colors">
+                <div class="text-xs uppercase font-bold text-red-100">Terminar</div>
+                <div class="font-title text-xl text-white">Juego</div>
+            </button>
+        </div>
+
+        <!-- Meta y Suma Actual (Centro) -->
+        <div class="flex flex-col items-center mt-4">
+            <div class="bg-yellow-400 text-blue-900 border-4 border-white rounded-3xl py-2 px-8 shadow-xl transform rotate-1">
+                <div class="text-sm font-bold text-center uppercase">Objetivo a pescar</div>
+                <div id="ui-target" class="font-title text-4xl text-center">1234</div>
+            </div>
+            
+            <div class="mt-4 bg-black/50 backdrop-blur-md border-2 border-blue-300 rounded-2xl py-2 px-6 shadow-lg">
+                <div class="text-xs text-blue-200 text-center uppercase font-bold">Tu red tiene</div>
+                <div id="ui-current" class="font-title text-3xl text-green-400 text-center">0</div>
+            </div>
+        </div>
+
+        <!-- Leyenda (Abajo) -->
+        <div class="mt-auto bg-blue-900/70 backdrop-blur-sm border-t-2 border-blue-400 p-2 rounded-xl flex justify-center gap-4 text-sm md:text-base md:gap-8 flex-wrap">
+            <div class="flex items-center gap-1"><span class="text-2xl">🦈</span> <span class="font-bold">= 1000 (U. Mil)</span></div>
+            <div class="flex items-center gap-1"><span class="text-2xl">🐬</span> <span class="font-bold">= 100 (Centenas)</span></div>
+            <div class="flex items-center gap-1"><span class="text-2xl">🐙</span> <span class="font-bold">= 10 (Decenas)</span></div>
+            <div class="flex items-center gap-1"><span class="text-2xl">⭐</span> <span class="font-bold">= 1 (Unidades)</span></div>
+        </div>
+    </div>
+
+    <!-- PANTALLA FINAL -->
+    <div id="end-screen" class="hidden absolute inset-0 z-50 flex flex-col items-center justify-center p-4 bg-black/80 backdrop-blur-md">
+        <div class="bg-blue-900/90 border-4 border-yellow-400 p-8 rounded-3xl shadow-2xl text-center max-w-md w-full animate-float">
+            <h1 class="text-4xl text-white font-title mb-2">¡Juego Terminado!</h1>
+            <p class="text-xl text-blue-200 mb-6 font-bold" id="end-message">¡Gran trabajo pescando números!</p>
+            
+            <div class="bg-black/40 rounded-2xl p-6 mb-8">
+                <div class="text-lg text-gray-300 font-bold mb-1">Puntuación Final</div>
+                <div id="end-score" class="text-6xl text-yellow-400 font-title">0</div>
+            </div>
+
+            <button onclick="resetGame()" class="interactive bg-gradient-to-r from-blue-400 to-blue-600 text-white font-title text-xl py-3 px-8 rounded-full shadow-lg border-2 border-blue-200 hover:from-blue-300 hover:to-blue-500 transition-all w-full mb-3">
+                Jugar de Nuevo
+            </button>
+        </div>
+    </div>
+
+    <!-- Caja de mensajes (Reemplazo de alert) -->
+    <div id="message-box" class="hidden absolute top-1/2 left-1/2 transform -translate-x-1/2 -translate-y-1/2 z-50 bg-red-500 text-white font-bold py-3 px-6 rounded-2xl shadow-2xl border-2 border-white transition-opacity duration-300 text-center font-title text-xl">
+        ¡Mensaje!
+    </div>
+
+    <script>
+        // Game State Variables
+        let playerName = "";
+        let playerAvatar = "👦";
+        let score = 0;
+        let targetNumber = 0;
+        let currentSum = 0;
+        let isPlaying = false;
+        
+        // Canvas Setup
+        const canvas = document.getElementById('gameCanvas');
+        const ctx = canvas.getContext('2d');
+        let width, height;
+        
+        // Game Objects
+        let creatures = [];
+        let particles = [];
+        let floatingTexts = [];
+        let fishingLine = null;
+
+        // Constants
+        const CREATURE_TYPES = [
+            { emoji: '🦈', value: 1000, size: 60, speedBase: 0.8, name: 'U. Mil' },
+            { emoji: '🐬', value: 100, size: 50, speedBase: 1.0, name: 'Centena' },
+            { emoji: '🐙', value: 10, size: 45, speedBase: 0.6, name: 'Decena' },
+            { emoji: '⭐', value: 1, size: 35, speedBase: 0.4, name: 'Unidad' }
+        ];
+
+        // Audio Context (Synthesized sounds)
+        let audioCtx = null;
+        let musicInterval = null;
+        let isMusicPlaying = false;
+
+        function initAudio() {
+            if (!audioCtx) {
+                audioCtx = new (window.AudioContext || window.webkitAudioContext)();
+                startBackgroundMusic();
+            } else if (audioCtx.state === 'suspended') {
+                audioCtx.resume();
+            }
+        }
+
+        // Inicializar el audio con cualquier interacción en la pantalla de inicio (ej. escribir el nombre)
+        window.addEventListener('click', initAudio, { once: true });
+        window.addEventListener('keydown', initAudio, { once: true });
+        window.addEventListener('touchstart', initAudio, { once: true });
+
+        function playSound(type) {
+            if (!audioCtx) return;
+            const osc = audioCtx.createOscillator();
+            const gainNode = audioCtx.createGain();
+            osc.connect(gainNode);
+            gainNode.connect(audioCtx.destination);
+
+            if (type === 'catch') {
+                // Short pop sound
+                osc.type = 'sine';
+                osc.frequency.setValueAtTime(400, audioCtx.currentTime);
+                osc.frequency.exponentialRampToValueAtTime(800, audioCtx.currentTime + 0.1);
+                gainNode.gain.setValueAtTime(0.3, audioCtx.currentTime);
+                gainNode.gain.exponentialRampToValueAtTime(0.01, audioCtx.currentTime + 0.1);
+                osc.start();
+                osc.stop(audioCtx.currentTime + 0.1);
+            } else if (type === 'win') {
+                // Happy chord arpeggio
+                const freqs = [440, 554.37, 659.25, 880]; // A major
+                freqs.forEach((freq, i) => {
+                    const osc = audioCtx.createOscillator();
+                    const gain = audioCtx.createGain();
+                    osc.type = 'triangle';
+                    osc.frequency.value = freq;
+                    osc.connect(gain);
+                    gain.connect(audioCtx.destination);
+                    gain.gain.setValueAtTime(0, audioCtx.currentTime + i * 0.1);
+                    gain.gain.linearRampToValueAtTime(0.2, audioCtx.currentTime + i * 0.1 + 0.05);
+                    gain.gain.exponentialRampToValueAtTime(0.01, audioCtx.currentTime + i * 0.1 + 0.3);
+                    osc.start(audioCtx.currentTime + i * 0.1);
+                    osc.stop(audioCtx.currentTime + i * 0.1 + 0.3);
+                });
+            } else if (type === 'error') {
+                // Low buzz
+                osc.type = 'sawtooth';
+                osc.frequency.setValueAtTime(150, audioCtx.currentTime);
+                osc.frequency.linearRampToValueAtTime(100, audioCtx.currentTime + 0.3);
+                gainNode.gain.setValueAtTime(0.3, audioCtx.currentTime);
+                gainNode.gain.exponentialRampToValueAtTime(0.01, audioCtx.currentTime + 0.3);
+                osc.start();
+                osc.stop(audioCtx.currentTime + 0.3);
+            }
+        }
+
+        function startBackgroundMusic() {
+            if (!audioCtx || isMusicPlaying) return;
+            isMusicPlaying = true;
+            
+            // Configuración de tempo
+            const BPM = 120;
+            const beat = 60 / BPM;
+            const loopBeats = 24;
+            
+            // Melodía clásica tipo "Mario Bros en el agua" (Estilo Vals 3/4)
+            const melody = [
+                [659.25, 0], [523.25, 1], [392.00, 2], // E5, C5, G4
+                [659.25, 3], [523.25, 4], [392.00, 5],
+                [698.46, 6], [587.33, 7], [440.00, 8], // F5, D5, A4
+                [698.46, 9], [587.33, 10], [440.00, 11],
+                [783.99, 12], [659.25, 13], [523.25, 14], // G5, E5, C5
+                [698.46, 15], [587.33, 16], [493.88, 17], // F5, D5, B4
+                [523.25, 18], [523.25, 19], [523.25, 20], // C5, C5, C5
+            ];
+            
+            const playLoop = () => {
+                if(!isMusicPlaying) return;
+                const startTime = audioCtx.currentTime + 0.1;
+                
+                // Sintetizador de melodía principal (Sonido 8-bits / Triangle)
+                melody.forEach(([freq, beatOffset]) => {
+                    const osc = audioCtx.createOscillator();
+                    const gain = audioCtx.createGain();
+                    osc.type = 'triangle'; 
+                    osc.frequency.value = freq;
+                    osc.connect(gain);
+                    gain.connect(audioCtx.destination);
+                    
+                    gain.gain.setValueAtTime(0, startTime + beatOffset * beat);
+                    gain.gain.linearRampToValueAtTime(0.08, startTime + beatOffset * beat + 0.05);
+                    gain.gain.exponentialRampToValueAtTime(0.001, startTime + beatOffset * beat + beat - 0.05);
+                    
+                    osc.start(startTime + beatOffset * beat);
+                    osc.stop(startTime + beatOffset * beat + beat);
+                });
+                
+                // Sintetizador de bajo para dar ese ritmo clásico
+                const bass = [
+                    [130.81, 0], [130.81, 3], // C3
+                    [174.61, 6], [174.61, 9], // F3
+                    [196.00, 12], [196.00, 15], // G3
+                    [130.81, 18], [130.81, 21]  // C3
+                ];
+                
+                bass.forEach(([freq, beatOffset]) => {
+                    const osc = audioCtx.createOscillator();
+                    const gain = audioCtx.createGain();
+                    osc.type = 'square'; // Sonido más rasposo (Chiptune)
+                    osc.frequency.value = freq;
+                    osc.connect(gain);
+                    gain.connect(audioCtx.destination);
+                    
+                    gain.gain.setValueAtTime(0, startTime + beatOffset * beat);
+                    gain.gain.linearRampToValueAtTime(0.04, startTime + beatOffset * beat + 0.1);
+                    gain.gain.exponentialRampToValueAtTime(0.001, startTime + beatOffset * beat + beat * 2);
+                    
+                    osc.start(startTime + beatOffset * beat);
+                    osc.stop(startTime + beatOffset * beat + beat * 3);
+                });
+            };
+            
+            playLoop();
+            musicInterval = setInterval(playLoop, loopBeats * beat * 1000);
+        }
+        
+        function stopBackgroundMusic() {
+            isMusicPlaying = false;
+            if (musicInterval) {
+                clearInterval(musicInterval);
+                musicInterval = null;
+            }
+        }
+
+        function selectChar(element) {
+            document.querySelectorAll('.char-select').forEach(el => el.classList.remove('selected'));
+            element.classList.add('selected');
+            playerAvatar = element.getAttribute('data-char');
+        }
+
+        function showMessage(msg, type = 'error') {
+            const box = document.getElementById('message-box');
+            box.innerText = msg;
+            box.className = `absolute top-1/2 left-1/2 transform -translate-x-1/2 -translate-y-1/2 z-50 text-white font-bold py-4 px-8 rounded-2xl shadow-2xl border-4 transition-opacity duration-300 text-center font-title text-2xl ${type === 'error' ? 'bg-red-500 border-red-200' : 'bg-green-500 border-green-200'}`;
+            box.style.display = 'block';
+            
+            // Animation
+            box.style.opacity = '0';
+            box.style.transform = 'translate(-50%, -30%) scale(0.8)';
+            setTimeout(() => {
+                box.style.opacity = '1';
+                box.style.transform = 'translate(-50%, -50%) scale(1)';
+            }, 10);
+
+            setTimeout(() => {
+                box.style.opacity = '0';
+                setTimeout(() => box.style.display = 'none', 300);
+            }, 2000);
+        }
+
+        function startGame() {
+            const nameInput = document.getElementById('player-name').value.trim();
+            if (!nameInput) {
+                showMessage('¡Por favor escribe tu nombre!');
+                return;
+            }
+            
+            playerName = nameInput;
+            document.getElementById('ui-name').innerText = playerName;
+            document.getElementById('ui-avatar').innerText = playerAvatar;
+            
+            // UI Transitions
+            document.getElementById('start-screen').classList.add('opacity-0');
+            setTimeout(() => {
+                document.getElementById('start-screen').classList.add('hidden');
+                document.getElementById('ui-layer').classList.remove('hidden');
+                document.getElementById('ui-layer').classList.add('flex');
+                
+                initAudio();
+                resetRound();
+                score = 0;
+                updateUI();
+                
+                resizeCanvas();
+                window.addEventListener('resize', resizeCanvas);
+                
+                isPlaying = true;
+                creatures = [];
+                gameLoop();
+            }, 500);
+        }
+
+        function resetGame() {
+            document.getElementById('end-screen').classList.add('hidden');
+            document.getElementById('start-screen').classList.remove('hidden');
+            document.getElementById('start-screen').classList.remove('opacity-0');
+            document.getElementById('ui-layer').classList.add('hidden');
+            document.getElementById('ui-layer').classList.remove('flex');
+            isPlaying = false;
+        }
+
+        function endGame() {
+            isPlaying = false;
+            document.getElementById('ui-layer').classList.add('hidden');
+            document.getElementById('ui-layer').classList.remove('flex');
+            
+            const endScreen = document.getElementById('end-screen');
+            endScreen.classList.remove('hidden');
+            document.getElementById('end-score').innerText = score;
+            document.getElementById('end-message').innerText = `¡Bien hecho ${playerName}!`;
+            
+            stopBackgroundMusic();
+        }
+
+        function generateTarget() {
+            // Generamos un número que requiera al menos uno de cada, o algo aleatorio equilibrado
+            const th = Math.floor(Math.random() * 3) + 1; // 1-3 miles
+            const h = Math.floor(Math.random() * 5);      // 0-4 centenas
+            const t = Math.floor(Math.random() * 5);      // 0-4 decenas
+            const o = Math.floor(Math.random() * 9) + 1;  // 1-9 unidades
+            return (th * 1000) + (h * 100) + (t * 10) + o;
+        }
+
+        function resetRound() {
+            targetNumber = generateTarget();
+            currentSum = 0;
+            updateUI();
+            
+            // Add initial creatures to ensure there's something to catch immediately
+            for(let i=0; i<8; i++) spawnCreature();
+        }
+
+        function updateUI() {
+            document.getElementById('ui-score').innerText = score;
+            document.getElementById('ui-target').innerText = targetNumber;
+            
+            const currentEl = document.getElementById('ui-current');
+            currentEl.innerText = currentSum;
+            
+            // Color feedback
+            if (currentSum > 0) {
+                currentEl.classList.remove('text-green-400', 'text-yellow-400', 'text-red-400');
+                if (currentSum > targetNumber) {
+                    currentEl.classList.add('text-red-400');
+                } else if (currentSum === targetNumber) {
+                    currentEl.classList.add('text-yellow-400');
+                } else {
+                    currentEl.classList.add('text-green-400');
+                }
+            } else {
+                currentEl.className = "font-title text-3xl text-white text-center";
+            }
+        }
+
+        function resizeCanvas() {
+            width = window.innerWidth;
+            height = window.innerHeight;
+            canvas.width = width;
+            canvas.height = height;
+        }
+
+        class Creature {
+            constructor() {
+                this.type = CREATURE_TYPES[Math.floor(Math.random() * CREATURE_TYPES.length)];
+                
+                // Spawn intelligently based on what is needed sometimes
+                if (Math.random() > 0.5) {
+                    let needed = targetNumber - currentSum;
+                    if (needed >= 1000) this.type = CREATURE_TYPES[0];
+                    else if (needed >= 100) this.type = CREATURE_TYPES[1];
+                    else if (needed >= 10) this.type = CREATURE_TYPES[2];
+                    else if (needed > 0) this.type = CREATURE_TYPES[3];
+                }
+
+                this.size = this.type.size * (width < 600 ? 0.7 : 1); // Scale for mobile
+                
+                // Left or Right spawn
+                this.direction = Math.random() > 0.5 ? 1 : -1;
+                this.x = this.direction === 1 ? -this.size : width + this.size;
+                
+                // Avoid top UI area (top 150px)
+                const minY = 200;
+                this.y = minY + Math.random() * (height - minY - this.size);
+                
+                this.vx = (this.type.speedBase + Math.random()) * this.direction * (width/1000);
+                this.vy = (Math.random() - 0.5) * 0.5;
+                
+                this.wobble = Math.random() * Math.PI * 2;
+                this.markedForDeletion = false;
+            }
+
+            update() {
+                this.x += this.vx;
+                this.y += Math.sin(this.wobble) * 1 + this.vy;
+                this.wobble += 0.05;
+
+                if ((this.direction === 1 && this.x > width + this.size) || 
+                    (this.direction === -1 && this.x < -this.size)) {
+                    this.markedForDeletion = true;
+                }
+            }
+
+            draw(ctx) {
+                ctx.save();
+                ctx.translate(this.x, this.y);
+                if (this.direction === -1) {
+                    ctx.scale(-1, 1); // Flip horizontally if moving left
+                }
+                ctx.font = `${this.size}px Arial`;
+                ctx.textAlign = 'center';
+                ctx.textBaseline = 'middle';
+                ctx.fillText(this.type.emoji, 0, 0);
+                ctx.restore();
+            }
+        }
+
+        class FloatingText {
+            constructor(text, x, y, color) {
+                this.text = text;
+                this.x = x;
+                this.y = y;
+                this.color = color;
+                this.life = 1.0;
+                this.vy = -2;
+            }
+            update() {
+                this.y += this.vy;
+                this.life -= 0.02;
+            }
+            draw(ctx) {
+                ctx.save();
+                ctx.globalAlpha = Math.max(0, this.life);
+                ctx.font = 'bold 30px "Fredoka One"';
+                ctx.fillStyle = this.color;
+                ctx.strokeStyle = 'white';
+                ctx.lineWidth = 3;
+                ctx.textAlign = 'center';
+                ctx.strokeText(this.text, this.x, this.y);
+                ctx.fillText(this.text, this.x, this.y);
+                ctx.restore();
+            }
+        }
+
+        function spawnCreature() {
+            if (creatures.length < 15) {
+                creatures.push(new Creature());
+            }
+        }
+
+        function gameLoop() {
+            if (!isPlaying) return;
+
+            // Clear canvas completely to let CSS background show, or draw slightly transparent to create trails (disabled for clean look)
+            ctx.clearRect(0, 0, width, height);
+
+            // Draw boat at top center
+            const boatX = width / 2;
+            const boatY = 90; // Just below top UI
+            ctx.font = `${width < 600 ? 50 : 70}px Arial`;
+            ctx.textAlign = 'center';
+            ctx.textBaseline = 'bottom';
+            ctx.fillText('🛶', boatX, boatY + 30);
+            ctx.font = `${width < 600 ? 40 : 50}px Arial`;
+            ctx.fillText(playerAvatar, boatX, boatY);
+
+            // Draw fishing line if active
+            if (fishingLine) {
+                ctx.beginPath();
+                ctx.moveTo(boatX, boatY);
+                ctx.lineTo(fishingLine.x, fishingLine.y);
+                ctx.strokeStyle = 'rgba(255, 255, 255, 0.8)';
+                ctx.lineWidth = 2;
+                ctx.stroke();
+                
+                // Draw hook
+                ctx.font = '20px Arial';
+                ctx.fillText('🪝', fishingLine.x, fishingLine.y);
+                
+                fishingLine.frames--;
+                if (fishingLine.frames <= 0) fishingLine = null;
+            }
+
+            // Update & Draw Creatures
+            if (Math.random() < 0.03) spawnCreature(); // Spawn chance per frame
+
+            for (let i = creatures.length - 1; i >= 0; i--) {
+                let c = creatures[i];
+                c.update();
+                c.draw(ctx);
+                if (c.markedForDeletion) {
+                    creatures.splice(i, 1);
+                }
+            }
+
+            // Update & Draw Floating Texts
+            for (let i = floatingTexts.length - 1; i >= 0; i--) {
+                let ft = floatingTexts[i];
+                ft.update();
+                ft.draw(ctx);
+                if (ft.life <= 0) {
+                    floatingTexts.splice(i, 1);
+                }
+            }
+
+            requestAnimationFrame(gameLoop);
+        }
+
+        function handleInteraction(x, y) {
+            if (!isPlaying) return;
+
+            // Visual feedback of casting line
+            fishingLine = { x: x, y: y, frames: 15 };
+
+            let caught = false;
+            // Check collision from top to bottom (last rendered is on top)
+            for (let i = creatures.length - 1; i >= 0; i--) {
+                let c = creatures[i];
+                let dist = Math.hypot(c.x - x, c.y - y);
+                
+                // Hit detection radius
+                if (dist < c.size) {
+                    // Caught!
+                    currentSum += c.type.value;
+                    floatingTexts.push(new FloatingText(`+${c.type.value}`, c.x, c.y, '#fbbf24'));
+                    playSound('catch');
+                    creatures.splice(i, 1);
+                    caught = true;
+                    
+                    checkMathLogic();
+                    break; // Only catch one at a time
+                }
+            }
+        }
+
+        function checkMathLogic() {
+            updateUI();
+            
+            if (currentSum === targetNumber) {
+                // Win round
+                score += 50;
+                playSound('win');
+                showMessage('¡Excelente! Número completado', 'success');
+                
+                setTimeout(() => {
+                    if (isPlaying) resetRound();
+                }, 1000);
+                
+            } else if (currentSum > targetNumber) {
+                // Bust
+                playSound('error');
+                showMessage('¡Te pasaste! Red vaciada');
+                
+                // Penalty
+                score = Math.max(0, score - 10);
+                
+                setTimeout(() => {
+                    currentSum = 0;
+                    updateUI();
+                }, 500);
+            }
+        }
+
+        // Event Listeners for canvas
+        canvas.addEventListener('mousedown', (e) => handleInteraction(e.clientX, e.clientY));
+        canvas.addEventListener('touchstart', (e) => {
+            e.preventDefault(); // Prevent scrolling
+            const touch = e.touches[0];
+            handleInteraction(touch.clientX, touch.clientY);
+        }, {passive: false});
+
+        const manifest = {
+            "name": "Pescador Matemático",
+            "short_name": "Pescador",
+            "start_url": ".",
+            "display": "standalone",
+            "background_color": "#0f172a",
+            "theme_color": "#0f172a",
+            "icons": [{
+                "src": "data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><text y='.9em' font-size='90'>🎣</text></svg>",
+                "sizes": "192x192",
+                "type": "image/svg+xml"
+            }]
+        };
+        const manifestBlob = new Blob([JSON.stringify(manifest)], {type: 'application/json'});
+        document.getElementById('manifest-link').href = URL.createObjectURL(manifestBlob);
+
+    </script>
+</body>
+</html>
